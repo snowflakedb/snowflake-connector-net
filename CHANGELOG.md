@@ -3,6 +3,7 @@
 # Changelog
 - Upcoming release
   - Upload GHA coverage reports to Dedicated Codecov (`snowflake.codecov.io`) from Jenkins snowos instead of uploading from GitHub-hosted runners (SNOW-4248610).
+  - Bug fix: OAuth flows no longer clear the cached refresh token when a token response does not include a new one. If it is no longer valid, the failed refresh attempt removes it as before.
 - v6.5.0
   - Heartbeat interval now honors the `CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY` session parameter.
   - Improved key-pair authentication PEM parse error messages.

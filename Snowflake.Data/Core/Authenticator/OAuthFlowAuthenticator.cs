@@ -52,6 +52,7 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
                 Login();
                 return;
             }
+
             s_logger.Error($"Could not renew access token in {AuthName} flow, returning the original error: {exception.Message}");
             throw;
         }
@@ -86,6 +87,7 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
                 await LoginAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
+
             s_logger.Error($"Could not renew access token in {AuthName} flow, returning the original error: {exception.Message}");
             throw;
         }
@@ -105,6 +107,7 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
             s_logger.Error(errorMessage);
             throw new Exception(errorMessage);
         }
+
         data.loginName = Session.properties[SFSessionProperty.USER];
         SetSecondaryAuthenticationData(ref data);
     }
@@ -115,22 +118,21 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
     {
         s_logger.Debug($"Getting access token for {AuthName} authentication from {accessTokenRequest.TokenEndpoint}");
         var restRequester = Session.restRequester;
-        using (var accessTokenHttpRequest = accessTokenRequest.CreateHttpRequest())
+        using var accessTokenHttpRequest = accessTokenRequest.CreateHttpRequest();
+        var restRequest = new RestRequestWrapper(accessTokenHttpRequest);
+        OAuthAccessTokenResponse accessTokenResponse;
+        try
         {
-            var restRequest = new RestRequestWrapper(accessTokenHttpRequest);
-            OAuthAccessTokenResponse accessTokenResponse = null;
-            try
-            {
-                accessTokenResponse = restRequester.Post<OAuthAccessTokenResponse>(restRequest);
-            }
-            catch (Exception exception)
-            {
-                var realException = UnpackAggregateException(exception);
-                s_logger.Error($"Failed to get access token for {AuthName} authentication: {realException.Message}");
-                throw new SnowflakeDbException(SFError.OAUTH_TOKEN_REQUEST_ERROR, realException.Message);
-            }
-            HandleAccessTokenResponse(accessTokenRequest, accessTokenResponse, cacheKeys);
+            accessTokenResponse = restRequester.Post<OAuthAccessTokenResponse>(restRequest);
         }
+        catch (Exception exception)
+        {
+            var realException = UnpackAggregateException(exception);
+            s_logger.Error($"Failed to get access token for {AuthName} authentication: {realException.Message}");
+            throw new SnowflakeDbException(SFError.OAUTH_TOKEN_REQUEST_ERROR, realException.Message);
+        }
+
+        HandleAccessTokenResponse(accessTokenRequest, accessTokenResponse, cacheKeys);
     }
 
     private async Task GetAccessTokenAsync(
@@ -140,22 +142,21 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
     {
         s_logger.Debug($"Getting access token (async) for {AuthName} authentication from {accessTokenRequest.TokenEndpoint}");
         var restRequester = (RestRequester)Session.restRequester;
-        using (var accessTokenHttpRequest = accessTokenRequest.CreateHttpRequest())
+        using var accessTokenHttpRequest = accessTokenRequest.CreateHttpRequest();
+        var restRequest = new RestRequestWrapper(accessTokenHttpRequest);
+        OAuthAccessTokenResponse accessTokenResponse;
+        try
         {
-            var restRequest = new RestRequestWrapper(accessTokenHttpRequest);
-            OAuthAccessTokenResponse accessTokenResponse = null;
-            try
-            {
-                accessTokenResponse = await restRequester.PostAsync<OAuthAccessTokenResponse>(restRequest, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                var realException = UnpackAggregateException(exception);
-                s_logger.Error($"Failed to get access token (async) for {AuthName} authentication: {realException.Message}");
-                throw new SnowflakeDbException(SFError.OAUTH_TOKEN_REQUEST_ERROR, realException.Message);
-            }
-            HandleAccessTokenResponse(accessTokenRequest, accessTokenResponse, cacheKeys);
+            accessTokenResponse = await restRequester.PostAsync<OAuthAccessTokenResponse>(restRequest, cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception exception)
+        {
+            var realException = UnpackAggregateException(exception);
+            s_logger.Error($"Failed to get access token (async) for {AuthName} authentication: {realException.Message}");
+            throw new SnowflakeDbException(SFError.OAUTH_TOKEN_REQUEST_ERROR, realException.Message);
+        }
+
+        HandleAccessTokenResponse(accessTokenRequest, accessTokenResponse, cacheKeys);
     }
 
     protected static bool IsAccessTokenExpiredOrInvalid(SnowflakeDbException exception) =>
@@ -164,7 +165,8 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
     private static Exception UnpackAggregateException(Exception exception) =>
         exception is AggregateException ? ((AggregateException)exception).InnerException : exception;
 
-    private void HandleAccessTokenResponse(BaseOAuthAccessTokenRequest accessTokenRequest, OAuthAccessTokenResponse accessTokenResponse, OAuthCacheKeys cacheKeys)
+    private void HandleAccessTokenResponse(BaseOAuthAccessTokenRequest accessTokenRequest, OAuthAccessTokenResponse accessTokenResponse,
+        OAuthCacheKeys cacheKeys)
     {
         accessTokenResponse.Validate();
         var accessToken = accessTokenResponse.AccessToken;
@@ -173,13 +175,13 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
         if (string.IsNullOrEmpty(refreshToken))
         {
             s_logger.Debug($"Access token without refresh token received from {accessTokenRequest.TokenEndpoint}");
-            cacheKeys.RemoveRefreshToken();
         }
         else
         {
             s_logger.Debug($"Access token and refresh token received from {accessTokenRequest.TokenEndpoint}");
             cacheKeys.SaveRefreshToken(refreshToken);
         }
+
         AccessToken = SecureStringHelper.Encode(accessToken);
     }
 
@@ -193,6 +195,7 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
             s_logger.Debug($"The access token cannot be refreshed because there is no refresh token saved for this {AuthName} authentication");
             return null;
         }
+
         cacheKeys.RemoveAccessToken();
         return new OAuthRefreshAccessTokenRequest
         {
@@ -280,8 +283,10 @@ internal abstract class OAuthFlowAuthenticator : BaseAuthenticator
         var value = ExtractPropertyOrEmptyString(property);
         if (string.IsNullOrEmpty(value))
         {
-            throw new SnowflakeDbException(SFError.INVALID_CONNECTION_STRING, $"Property {property.ToString()} is required for OAuth authorization code flow");
+            throw new SnowflakeDbException(SFError.INVALID_CONNECTION_STRING,
+                $"Property {property.ToString()} is required for OAuth authorization code flow");
         }
+
         return value;
     }
 

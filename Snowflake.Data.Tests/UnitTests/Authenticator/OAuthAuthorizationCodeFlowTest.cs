@@ -50,7 +50,9 @@ public class OAuthAuthorizationCodeFlowTest : BaseOAuthFlowTest
     private static readonly string s_badTokenRequestErrorMappingPath = Path.Combine(OauthAuthorizationCodeMappingPath, "token_request_error.json");
     private static readonly string s_oauthSnowflakeNonTokenLoginErrorMappingPath = Path.Combine(OauthMappingPath, "snowflake_non_token_login_error.json");
     private static readonly string s_refreshTokenErrorMappingPath = Path.Combine(OauthAuthorizationCodeMappingPath, "refresh_token_error.json");
-    private static readonly string s_externalAuthorizationUrl = $"http://localhost:{WiremockRunner.DefaultHttpPort}/oauth/authorize";
+    private static readonly string s_refreshTokenWithoutNewRefreshTokenMappingPath = Path.Combine(OauthAuthorizationCodeMappingPath, "refresh_token_without_new_refresh_token.json");
+    private const string StaleRefreshToken = "stale-refresh-token";
+    private static readonly string s_externalAuthorizationUrl =$"http://localhost:{WiremockRunner.DefaultHttpPort}/oauth/authorize";
 
     public OAuthAuthorizationCodeFlowTest(OAuthAuthorizationCodeFlowTestFixture.Fixture fixture)
     {
@@ -604,6 +606,92 @@ public class OAuthAuthorizationCodeFlowTest : BaseOAuthFlowTest
         Assert.Equal(AccessToken, SecureStringHelper.Decode(authenticator.AccessToken));
         Assert.Equal(AccessToken, ExtractTokenFromCache(TokenType.OAuthAccessToken));
         Assert.Equal(RefreshToken, ExtractTokenFromCache(TokenType.OAuthRefreshToken));
+        AssertSessionSuccessfullyCreated(session);
+    }
+
+    [SFFact(SkipCondition.SkipOnJenkins)]
+    public void TestThatCachedRefreshTokenIsKeptWhenRefreshResponseOmitsRefreshToken()
+    {
+        // arrange — refresh response carries a new access token but no refresh token; the cached one must survive
+        SaveTokenToCache(TokenType.OAuthRefreshToken, RefreshToken);
+        _fixture.Runner.AddMappings(s_refreshTokenWithoutNewRefreshTokenMappingPath);
+        _fixture.Runner.AddMappings(OauthSnowflakeLoginSuccessMappingPath, new StringTransformations().ThenTransform(AccessToken, NewAccessToken));
+        var session = PrepareSession();
+        var authenticator = (OAuthAuthorizationCodeAuthenticator)session.GetAuthenticator();
+
+        // act
+        session.Open();
+
+        // assert
+        Assert.NotNull(authenticator.AccessToken);
+        Assert.Equal(NewAccessToken, SecureStringHelper.Decode(authenticator.AccessToken));
+        Assert.Equal(NewAccessToken, ExtractTokenFromCache(TokenType.OAuthAccessToken));
+        Assert.Equal(RefreshToken, ExtractTokenFromCache(TokenType.OAuthRefreshToken));
+        AssertSessionSuccessfullyCreated(session);
+    }
+
+    [SFFact(SkipCondition.SkipOnJenkins)]
+    public async Task TestThatCachedRefreshTokenIsKeptWhenRefreshResponseOmitsRefreshTokenAsync()
+    {
+        // arrange — refresh response carries a new access token but no refresh token; the cached one must survive
+        SaveTokenToCache(TokenType.OAuthRefreshToken, RefreshToken);
+        _fixture.Runner.AddMappings(s_refreshTokenWithoutNewRefreshTokenMappingPath);
+        _fixture.Runner.AddMappings(OauthSnowflakeLoginSuccessMappingPath, new StringTransformations().ThenTransform(AccessToken, NewAccessToken));
+        var session = PrepareSession();
+        var authenticator = (OAuthAuthorizationCodeAuthenticator)session.GetAuthenticator();
+
+        // act
+        await session.OpenAsync(CancellationToken.None).ConfigureAwait(false);
+
+        // assert
+        Assert.NotNull(authenticator.AccessToken);
+        Assert.Equal(NewAccessToken, SecureStringHelper.Decode(authenticator.AccessToken));
+        Assert.Equal(NewAccessToken, ExtractTokenFromCache(TokenType.OAuthAccessToken));
+        Assert.Equal(RefreshToken, ExtractTokenFromCache(TokenType.OAuthRefreshToken));
+        AssertSessionSuccessfullyCreated(session);
+    }
+
+    [SFFact(SkipCondition.SkipOnJenkins)]
+    public void TestThatFailedRefreshRemovesStaleRefreshToken()
+    {
+        // arrange — stale refresh token is rejected, full flow returns no refresh token; the stale one must be gone
+        SaveTokenToCache(TokenType.OAuthRefreshToken, StaleRefreshToken);
+        _fixture.Runner.AddMappings(s_refreshTokenErrorMappingPath);
+        _fixture.Runner.AddMappings(s_authorizationCodeSuccessfulWithoutRefreshTokenMappingPath);
+        _fixture.Runner.AddMappings(OauthSnowflakeLoginSuccessMappingPath);
+        var session = PrepareSession();
+        var authenticator = (OAuthAuthorizationCodeAuthenticator)session.GetAuthenticator();
+
+        // act
+        session.Open();
+
+        // assert — full flow succeeded, and the stale refresh token was not left behind
+        Assert.NotNull(authenticator.AccessToken);
+        Assert.Equal(AccessToken, SecureStringHelper.Decode(authenticator.AccessToken));
+        Assert.Equal(AccessToken, ExtractTokenFromCache(TokenType.OAuthAccessToken));
+        Assert.Equal(string.Empty, ExtractTokenFromCache(TokenType.OAuthRefreshToken));
+        AssertSessionSuccessfullyCreated(session);
+    }
+
+    [SFFact(SkipCondition.SkipOnJenkins)]
+    public async Task TestThatFailedRefreshRemovesStaleRefreshTokenAsync()
+    {
+        // arrange — stale refresh token is rejected, full flow returns no refresh token; the stale one must be gone
+        SaveTokenToCache(TokenType.OAuthRefreshToken, StaleRefreshToken);
+        _fixture.Runner.AddMappings(s_refreshTokenErrorMappingPath);
+        _fixture.Runner.AddMappings(s_authorizationCodeSuccessfulWithoutRefreshTokenMappingPath);
+        _fixture.Runner.AddMappings(OauthSnowflakeLoginSuccessMappingPath);
+        var session = PrepareSession();
+        var authenticator = (OAuthAuthorizationCodeAuthenticator)session.GetAuthenticator();
+
+        // act
+        await session.OpenAsync(CancellationToken.None).ConfigureAwait(false);
+
+        // assert — full flow succeeded, and the stale refresh token was not left behind
+        Assert.NotNull(authenticator.AccessToken);
+        Assert.Equal(AccessToken, SecureStringHelper.Decode(authenticator.AccessToken));
+        Assert.Equal(AccessToken, ExtractTokenFromCache(TokenType.OAuthAccessToken));
+        Assert.Equal(string.Empty, ExtractTokenFromCache(TokenType.OAuthRefreshToken));
         AssertSessionSuccessfullyCreated(session);
     }
 
