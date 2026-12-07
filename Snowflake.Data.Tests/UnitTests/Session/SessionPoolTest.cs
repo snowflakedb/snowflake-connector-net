@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Moq;
 using Xunit;
 using Snowflake.Data.Client;
 using Snowflake.Data.Core;
@@ -335,10 +336,15 @@ public sealed class SessionPoolTest
         pool._idleSessions.Add(session);
 
         // act
-        pool.ExtractIdleSession(connectionString);
+        pool.ExtractIdleSession(connectionString, out _, out var renewAction);
+        Assert.Equal(1, pool.GetCurrentState().BusySessionsCount); // the session is already counted as busy while it is being renewed
+        var renewed = renewAction();
 
         // assert
+        Assert.Same(session, renewed);
         Assert.Equal(MockRestSessionExpired.NewSessionToken, session.sessionToken);
+        Assert.Equal(1, pool.GetCurrentState().BusySessionsCount);
+        Assert.Equal(0, pool.GetCurrentState().IdleSessionsCount);
     }
 
     [SFFact]
@@ -356,7 +362,9 @@ public sealed class SessionPoolTest
         // act
         try
         {
-            pool.ExtractIdleSession(connectionString);
+            pool.ExtractIdleSession(connectionString, out _, out var renewAction);
+            Assert.Equal(1, pool.GetCurrentState().BusySessionsCount);
+            Assert.Null(renewAction());
         }
         catch
         {
@@ -365,6 +373,8 @@ public sealed class SessionPoolTest
 
         // assert
         Assert.NotEqual(MockRestSessionExpired.NewSessionToken, session.sessionToken);
+        Assert.Equal(0, pool.GetCurrentState().BusySessionsCount); // failed renewal gives the capacity back
+        Assert.Equal(0, pool.GetCurrentState().IdleSessionsCount);
     }
 
     [SFFact]
@@ -379,10 +389,13 @@ public sealed class SessionPoolTest
         pool._idleSessions.Add(session);
 
         // act
-        pool.ExtractIdleSession(connectionString);
+        pool.ExtractIdleSession(connectionString, out _, out var renewAction);
 
         // assert
         Assert.Null(session.sessionToken);
+        Assert.Null(renewAction);
+        Assert.Equal(0, pool.GetCurrentState().BusySessionsCount);
+        Assert.Equal(0, pool.GetCurrentState().IdleSessionsCount);
     }
 
     [SFFact]
@@ -528,6 +541,147 @@ public sealed class SessionPoolTest
         AssertExtensions.Equal(0, pool.OngoingSessionCreationsCount(),
             $"Expected 0 leaked tokens after {Iterations} cancelled operations, " +
             $"but {pool.OngoingSessionCreationsCount()} token(s) remain. ");
+    }
+
+    private const string FallbackConnectionString = "account=testAccount;user=testUser;password=testPassword;minPoolSize=0;maxPoolSize=2;";
+
+    // GetIdleSession path: idle = [expired keep-alive session whose renewal fails, fresh session]
+    [SFTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestFailedRenewalFallsBackToNextIdleSessionWithoutNewLogin(bool async)
+    {
+        // arrange
+        var factory = new CountingSessionFactory();
+        var pool = SessionPool.CreateSessionPool(FallbackConnectionString, null, null, null, factory);
+        var failing = CreateIdleSessionForFallback(expired: true, renewalFails: true);
+        var fresh = CreateIdleSessionForFallback(expired: false, renewalFails: false);
+        pool._idleSessions.Add(failing);
+        pool._idleSessions.Add(fresh);
+
+        // act
+        var session = await GetSessionFromPool(pool, async).ConfigureAwait(false);
+
+        // assert
+        Assert.Same(fresh, session);
+        Assert.Equal(0, factory.Created);
+        AssertPoolState(pool, idle: 0, busy: 1, creations: 0);
+    }
+
+    // WaitForSession path: the waiter is woken, its first idle candidate fails to renew, the next one is fresh
+    [SFTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestWaiterFallsBackToNextIdleSessionAfterFailedRenewalWithoutNewLogin(bool async)
+    {
+        // arrange
+        var factory = new CountingSessionFactory();
+        var pool = SessionPool.CreateSessionPool(FallbackConnectionString, null, null, null, factory);
+        var busy1 = await GetSessionFromPool(pool, async).ConfigureAwait(false);
+        await GetSessionFromPool(pool, async).ConfigureAwait(false);
+        Assert.Equal(2, factory.Created);
+        var waiter = Task.Run(() => GetSessionFromPool(pool, async));
+        WaitUntilSomeoneIsWaiting(pool);
+        var failing = CreateIdleSessionForFallback(expired: true, renewalFails: true);
+        var fresh = CreateIdleSessionForFallback(expired: false, renewalFails: false);
+        pool._idleSessions.Add(failing);
+        pool._idleSessions.Add(fresh);
+
+        // act - freeing capacity wakes the waiter
+        pool.ReleaseBusySession(busy1);
+        var session = await WithTimeout(waiter).ConfigureAwait(false);
+
+        // assert
+        Assert.Same(fresh, session);
+        Assert.Equal(2, factory.Created);
+        AssertPoolState(pool, idle: 0, busy: 2, creations: 0);
+    }
+
+    // WaitForSession path: the only idle session fails to renew; the capacity it held must serve the waiter
+    [SFTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestWaiterIsServedAfterFailedRenewal(bool async)
+    {
+        // arrange
+        var factory = new CountingSessionFactory();
+        var pool = SessionPool.CreateSessionPool(FallbackConnectionString, null, null, null, factory);
+        var busy1 = await GetSessionFromPool(pool, async).ConfigureAwait(false);
+        await GetSessionFromPool(pool, async).ConfigureAwait(false);
+        var waiter = Task.Run(() => GetSessionFromPool(pool, async));
+        WaitUntilSomeoneIsWaiting(pool);
+        var failing = CreateIdleSessionForFallback(expired: true, renewalFails: true);
+        pool._idleSessions.Add(failing);
+
+        // act
+        pool.ReleaseBusySession(busy1);
+        var session = await WithTimeout(waiter).ConfigureAwait(false);
+
+        // assert
+        Assert.NotSame(failing, session);
+        Assert.Equal(3, factory.Created); // nothing else to use, so a new session was logged in
+        AssertPoolState(pool, idle: 0, busy: 2, creations: 0);
+    }
+
+    private static Task<SFSession> GetSessionFromPool(SessionPool pool, bool async) =>
+        async
+            ? pool.GetSessionAsync(FallbackConnectionString, new SessionPropertiesContext(), CancellationToken.None)
+            : Task.FromResult(pool.GetSession(FallbackConnectionString, new SessionPropertiesContext()));
+
+    private static async Task<SFSession> WithTimeout(Task<SFSession> task)
+    {
+        var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
+        Assert.True(finished == task, "the waiter was not served in time");
+        return await task.ConfigureAwait(false);
+    }
+
+    private static void WaitUntilSomeoneIsWaiting(SessionPool pool)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (pool.GetCurrentState().WaitingCount < 1)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "precondition: the caller did not start waiting");
+            Thread.Sleep(10);
+        }
+    }
+
+    private static void AssertPoolState(SessionPool pool, int idle, int busy, int creations)
+    {
+        var state = pool.GetCurrentState();
+        Assert.Equal(idle, state.IdleSessionsCount);
+        Assert.Equal(busy, state.BusySessionsCount);
+        Assert.Equal(creations, state.SessionCreationsCount);
+    }
+
+    private static SFSession CreateIdleSessionForFallback(bool expired, bool renewalFails)
+    {
+        var mock = new Mock<SFSession>(FallbackConnectionString, new SessionPropertiesContext(), new MockRestSessionExpired());
+        mock.Setup(x => x.IsNotOpen()).Returns(false);
+        mock.Setup(x => x.IsExpired(It.IsAny<TimeSpan>(), It.IsAny<long>())).Returns(expired);
+        var session = mock.Object;
+        session.SetStartTime(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        session.StartHeartBeatForThisSession();
+        if (renewalFails)
+            session.sessionToken = MockRestSessionExpired.ThrowErrorToken;
+        return session;
+    }
+
+    private sealed class CountingSessionFactory : ISessionFactory
+    {
+        private int _created;
+
+        public int Created => Volatile.Read(ref _created);
+
+        public SFSession NewSession(string connectionString, SessionPropertiesContext sessionContext)
+        {
+            Interlocked.Increment(ref _created);
+            var mock = new Mock<SFSession>(connectionString, sessionContext, new MockRestSessionExpired());
+            mock.Setup(x => x.Open());
+            mock.Setup(x => x.OpenAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            mock.Setup(x => x.IsNotOpen()).Returns(false);
+            mock.Setup(x => x.IsExpired(It.IsAny<TimeSpan>(), It.IsAny<long>())).Returns(false);
+            return mock.Object;
+        }
     }
 
     private static SFSession CreateSessionWithCurrentStartTime(string connectionString, IMockRestRequester restRequester = null)

@@ -22,6 +22,8 @@ internal class SessionPoolState
     public int IdleSessionsCount => _idleSessionsCount;
 
     public int BusySessionsCount => _busySessionsCount;
+    public int SessionCreationsCount => _sessionCreationsCount;
+    public int WaitingCount => _waitingCount;
 
     public override string ToString()
     {

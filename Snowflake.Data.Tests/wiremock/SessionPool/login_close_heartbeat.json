@@ -1,0 +1,77 @@
+{
+    "mappings": [
+        {
+            "request": {
+                "urlPathPattern": "/session/v1/login-request",
+                "method": "POST"
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": {
+                        "masterToken": "masterToken123",
+                        "token": "sessionToken123",
+                        "masterValidityInSeconds": 14400,
+                        "sessionId": 1234567890,
+                        "parameters": [
+                            { "name": "CLIENT_TELEMETRY_ENABLED", "value": false },
+                            { "name": "CLIENT_OUT_OF_BAND_TELEMETRY_ENABLED", "value": false },
+                            { "name": "AUTOCOMMIT", "value": true }
+                        ],
+                        "sessionInfo": {
+                            "databaseName": null,
+                            "schemaName": null,
+                            "warehouseName": null,
+                            "roleName": null
+                        }
+                    },
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        },
+        {
+            "request": {
+                "urlPath": "/session",
+                "method": "POST",
+                "queryParameters": {
+                    "delete": { "equalTo": "true" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": null,
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        },
+        {
+            "request": {
+                "urlPathPattern": "/session/heartbeat",
+                "method": "POST"
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": null,
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        }
+    ]
+}

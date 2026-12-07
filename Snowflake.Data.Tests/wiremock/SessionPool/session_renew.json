@@ -1,0 +1,28 @@
+{
+    "mappings": [
+        {
+            "request": {
+                "urlPathPattern": "/session/token-request",
+                "method": "POST"
+            },
+            "response": {
+                "status": 200,
+                "fixedDelayMilliseconds": "%RENEW_DELAY_MS%",
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": {
+                        "sessionToken": "renewedSessionToken",
+                        "validityInSecondsST": 3600,
+                        "masterToken": "renewedMasterToken",
+                        "validityInSecondsMT": 14400
+                    },
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        }
+    ]
+}

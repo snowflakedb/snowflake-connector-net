@@ -1,0 +1,52 @@
+{
+    "mappings": [
+        {
+            "scenarioName": "session-expired-then-success",
+            "requiredScenarioState": "Started",
+            "newScenarioState": "session-renewed",
+            "request": {
+                "urlPathPattern": "/queries/v1/query-request",
+                "method": "POST"
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": null,
+                    "code": 390112,
+                    "message": "Your session has expired. Please login again.",
+                    "success": false
+                }
+            }
+        },
+        {
+            "scenarioName": "session-expired-then-success",
+            "requiredScenarioState": "session-renewed",
+            "request": {
+                "urlPathPattern": "/queries/v1/query-request",
+                "method": "POST"
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": {
+                        "queryId": "renewed-query-id",
+                        "rowtype": [{ "name": "1", "type": "FIXED", "nullable": false }],
+                        "rowset": [["1"]],
+                        "total": 1,
+                        "returned": 1,
+                        "parameters": []
+                    },
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        }
+    ]
+}

@@ -436,13 +436,11 @@ internal class SFSession
             s_logger.Error($"Renew session (ID: {sessionId}) failed", e);
             throw e;
         }
-        else
-        {
-            _timeSinceLastRenew = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            sessionToken = response.data.sessionToken;
-            masterToken = response.data.masterToken;
-            SnowflakeTelemetryModule.Register(this);
-        }
+
+        _timeSinceLastRenew = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        sessionToken = response.data.sessionToken;
+        masterToken = response.data.masterToken;
+        SnowflakeTelemetryModule.Register(this);
     }
 
     internal async Task RenewSessionAsync(CancellationToken cancellationToken)
@@ -460,12 +458,11 @@ internal class SFSession
             s_logger.Error($"Renew session (ID: {sessionId}) failed", e);
             throw e;
         }
-        else
-        {
-            sessionToken = response.data.sessionToken;
-            masterToken = response.data.masterToken;
-            SnowflakeTelemetryModule.Register(this);
-        }
+
+        _timeSinceLastRenew = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        sessionToken = response.data.sessionToken;
+        masterToken = response.data.masterToken;
+        SnowflakeTelemetryModule.Register(this);
     }
 
     internal SFRestRequest GetRenewSessionRequest()

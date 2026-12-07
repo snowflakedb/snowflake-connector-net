@@ -325,7 +325,7 @@ public class SnowflakeDbConnectionTest
     }
 
     [SFFact]
-    public void TestSessionIdThrowsWhenSessionIsNullButStateIsOpen()
+    public void TestSessionIdReturnsEmptyWhenSessionIsNullButStateIsOpen()
     {
         // Arrange
         var conn = new SnowflakeDbConnection();

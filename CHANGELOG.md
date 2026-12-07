@@ -3,6 +3,9 @@
 # Changelog
 - Upcoming release
   - Upload GHA coverage reports to Dedicated Codecov (`snowflake.codecov.io`) from Jenkins snowos instead of uploading from GitHub-hosted runners (SNOW-4248610).
+  - Bug fix: connection pool waiters no longer time out while the pool has free capacity. A session discarded on return to the pool (expired, closed, invalidated or destroyed because its properties changed) now frees its slot for the next waiter, and a woken waiter that finds no idle session opens a new one when capacity allows.
+  - Bug fix: renewing an expired pooled session (`client_session_keep_alive=true`) no longer blocks other `Open`/`Close` calls on the same pool, and several expired sessions are now renewed in parallel instead of one at a time.
+  - Bug fix: a pooled session renewed by an async query (`ExecuteReaderAsync`, `ExecuteScalarAsync`, etc.) is no longer treated as expired, so it goes back to the pool on close instead of being discarded.
   - Bug fix: Arrow record batches are now disposed when a result chunk is reset, retried or released, and when a data reader is closed, so their native memory is freed right away instead of waiting for finalizers. `ExecuteScalar` and `ExecuteNonQuery` now close their internal result sets.
   - Bug fix: OAuth flows no longer clear the cached refresh token when a token response does not include a new one. If it is no longer valid, the failed refresh attempt removes it as before.
 - v6.5.0

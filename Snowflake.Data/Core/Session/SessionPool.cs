@@ -266,30 +266,50 @@ internal sealed class SessionPool : IDisposable
     private SessionOrCreationTokens GetIdleSession(string connStr, int maxSessions)
     {
         s_logger.Debug("SessionPool::GetIdleSession" + PoolIdentification());
-        lock (_sessionPoolLock)
+        var session = TakeOperableIdleSession(connStr, true, out var mustQueue);
+        if (mustQueue)
         {
-            if (_waitingForIdleSessionQueue.IsAnyoneWaiting())
-            {
-                s_logger.Debug("SessionPool::GetIdleSession - someone is already waiting for a session, request is going to be queued" + PoolIdentification());
-            }
-            else
-            {
-                var session = ExtractIdleSession(connStr);
-                if (session != null)
-                {
-                    s_logger.Debug("SessionPool::GetIdleSession - no thread was waiting for a session, an idle session was retrieved from the pool" + PoolIdentification());
-                    return new SessionOrCreationTokens(session);
-                }
-                s_logger.Debug("SessionPool::GetIdleSession - no thread was waiting for a session, but could not find any idle session available in the pool" + PoolIdentification());
-                var sessionsCount = AllowedNumberOfNewSessionCreations(1, maxSessions);
-                if (sessionsCount > 0)
-                {
-                    // there is no need to wait for a session since we can create new ones
-                    return new SessionOrCreationTokens(RegisterSessionCreations(sessionsCount));
-                }
-            }
+            s_logger.Debug("SessionPool::GetIdleSession - someone is already waiting for a session, request is going to be queued" + PoolIdentification());
+            return WaitForSession(connStr, false, maxSessions);
         }
-        return new SessionOrCreationTokens(WaitForSession(connStr));
+
+        if (session != null)
+        {
+            s_logger.Debug("SessionPool::GetIdleSession - no thread was waiting for a session, an idle session was retrieved from the pool" + PoolIdentification());
+            return new SessionOrCreationTokens(session);
+        }
+
+        s_logger.Debug("SessionPool::GetIdleSession - no thread was waiting for a session, but could not find any idle session available in the pool" + PoolIdentification());
+        return WaitForSession(connStr, true, maxSessions);
+    }
+
+    // Takes an idle session under the lock and renews it (if needed) outside the lock. When a renewal fails
+    // it rescans the idle list, so a usable idle session is never skipped in favour of a new login.
+    // Each iteration removes one session from the idle list, so the loop terminates.
+    private SFSession TakeOperableIdleSession(string connStr, bool yieldToWaiters, out bool mustQueue)
+    {
+        mustQueue = false;
+        while (true)
+        {
+            SFSession session;
+            Func<SFSession> getOperableSessionAction;
+            lock (_sessionPoolLock)
+            {
+                if (yieldToWaiters && _waitingForIdleSessionQueue.IsAnyoneWaiting())
+                {
+                    mustQueue = true;
+                    return null;
+                }
+                ExtractIdleSession(connStr, out session, out getOperableSessionAction);
+            }
+            if (session != null)
+                return session;
+            if (getOperableSessionAction == null)
+                return null;
+            session = getOperableSessionAction();
+            if (session != null)
+                return session;
+        }
     }
 
     private List<SessionCreationToken> RegisterSessionCreationsToEnsureMinPoolSize()
@@ -328,10 +348,17 @@ internal sealed class SessionPool : IDisposable
 
     private bool IsMultiplePoolsVersion() => _waitingForIdleSessionQueue.IsWaitingEnabled();
 
-    private SFSession WaitForSession(string connStr)
+    private SessionOrCreationTokens WaitForSession(string connStr, bool tryCreateSessionsBeforeFirstWait, int maxSessionsToTryToCreate)
     {
+        if (tryCreateSessionsBeforeFirstWait)
+        {
+            lock (_sessionPoolLock)
+                if (AllowedNumberOfNewSessionCreations(1, maxSessionsToTryToCreate) > 0) return new SessionOrCreationTokens(RegisterSessionCreations(AllowedNumberOfNewSessionCreations(1, maxSessionsToTryToCreate))); // there is no need to wait for a session since we can create new ones
+        }
+
         if (TimeoutHelper.IsInfinite(_poolConfig.WaitingForIdleSessionTimeout))
             throw new Exception("WaitingForIdleSessionTimeout cannot be infinite");
+
         s_logger.Info($"SessionPool::WaitForSession for {(long)_poolConfig.WaitingForIdleSessionTimeout.TotalMilliseconds} ms timeout" + PoolIdentification());
         _sessionPoolEventHandler.OnWaitingForSessionStarted(this);
         var beforeWaitingTimeMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -345,15 +372,17 @@ internal sealed class SessionPool : IDisposable
             {
                 s_logger.Debug($"SessionPool::WaitForSession - woken with a session granted" + PoolIdentification());
                 _sessionPoolEventHandler.OnWaitingForSessionSuccessful(this);
-                lock (_sessionPoolLock)
+                var session = TakeOperableIdleSession(connStr, false, out _);
+
+                if (session != null)
                 {
-                    var session = ExtractIdleSession(connStr);
-                    if (session != null)
-                    {
-                        s_logger.Debug("SessionPool::WaitForSession - provided an idle session" + PoolIdentification());
-                        return session;
-                    }
+                    s_logger.Debug("SessionPool::WaitForSession - provided an idle session" + PoolIdentification());
+                    return new SessionOrCreationTokens(session);
                 }
+
+                lock (_sessionPoolLock)
+                    if (AllowedNumberOfNewSessionCreations(1, maxSessionsToTryToCreate) > 0)
+                        return new SessionOrCreationTokens(RegisterSessionCreations(AllowedNumberOfNewSessionCreations(1, maxSessionsToTryToCreate))); // there is no need to wait for a session since we can create new ones
             }
             else
             {
@@ -367,50 +396,59 @@ internal sealed class SessionPool : IDisposable
 
     private static Exception WaitingFailedException() => new("Could not obtain a connection from the pool within a given timeout");
 
-    internal SFSession ExtractIdleSession(string connStr)
+    internal void ExtractIdleSession(string connStr, out SFSession operableSession, out Func<SFSession> getOperableSessionAction)
     {
+        getOperableSessionAction = null;
+        operableSession = null;
         for (var i = 0; i < _idleSessions.Count; i++)
         {
-            if (_idleSessions[i].ConnectionString.Equals(connStr))
+            if (!_idleSessions[i].ConnectionString.Equals(connStr))
+                continue;
+
+            var session = _idleSessions[i];
+            _idleSessions.RemoveAt(i);
+            var timeNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!session.IsExpired(_poolConfig.ExpirationTimeout, timeNow))
             {
-                var session = _idleSessions[i];
-                _idleSessions.RemoveAt(i);
-                var timeNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                if (session.IsExpired(_poolConfig.ExpirationTimeout, timeNow))
+                s_logger.Debug($"reuse pooled session with sid {session.sessionId}" + PoolIdentification());
+                _busySessionsCounter.Increase();
+                operableSession = session;
+                return;
+            }
+
+            s_logger.Debug($"session {session.sessionId}{PoolIdentification()} has expired");
+            if (!session.isHeartBeatEnabled)
+            {
+                s_logger.Debug($"keep alive disabled: closing the expired session {session.sessionId}{PoolIdentification()}");
+                Task.Run(() => session.Close());
+                i--;
+            }
+            else
+            {
+                s_logger.Debug($"keep alive enabled: renewing session {session.sessionId}{PoolIdentification()}");
+                _busySessionsCounter.Increase();
+                getOperableSessionAction = () =>
                 {
-                    s_logger.Debug($"session {session.sessionId}{PoolIdentification()} has expired");
-                    if (session.isHeartBeatEnabled)
+                    try
                     {
-                        s_logger.Debug($"keep alive enabled: renewing session {session.sessionId}{PoolIdentification()}");
-                        try
-                        {
-                            session.RenewSession();
-                            _busySessionsCounter.Increase();
-                            return session;
-                        }
-                        catch (Exception e)
-                        {
-                            s_logger.Error($"failed to renew session {session.sessionId}{PoolIdentification()} due to error: {e.Message}");
-                            Task.Run(() => session.Close());
-                            i--;
-                        }
+                        session.RenewSession();
+                        return session;
                     }
-                    else
+                    catch (Exception e)
                     {
-                        s_logger.Debug($"keep alive disabled: closing the expired session {session.sessionId}{PoolIdentification()}");
+                        s_logger.Error($"failed to renew session {session.sessionId}{PoolIdentification()} due to error: {e.Message}");
+                        lock (_sessionPoolLock)
+                        {
+                            _busySessionsCounter.Decrease();
+                            _waitingForIdleSessionQueue.OnResourceIncrease();
+                        }
                         Task.Run(() => session.Close());
-                        i--;
+                        return null;
                     }
-                }
-                else
-                {
-                    s_logger.Debug($"reuse pooled session with sid {session.sessionId}" + PoolIdentification());
-                    _busySessionsCounter.Increase();
-                    return session;
-                }
+                };
+                return;
             }
         }
-        return null;
     }
 
     private SFSession NewNonPoolingSession(string connectionString, SessionPropertiesContext sessionContext) =>
@@ -519,6 +557,7 @@ internal sealed class SessionPool : IDisposable
         lock (_sessionPoolLock)
         {
             _busySessionsCounter.Decrease();
+            _waitingForIdleSessionQueue.OnResourceIncrease();
             poolState = GetCurrentState();
         }
         s_logger.Debug($"After releasing a busy session from the pool {poolState}" + PoolIdentification());
@@ -561,6 +600,10 @@ internal sealed class SessionPool : IDisposable
         var result = ReturnSessionToPool(session, ensureMinPoolSize);
         var wasSessionReturnedToPool = result.Item1;
         var sessionCreationTokens = result.Item2;
+
+        if (!wasSessionReturnedToPool && !sessionCreationTokens.Any())
+            _waitingForIdleSessionQueue.OnResourceIncrease();
+
         ScheduleNewIdleSessions(ConnectionString, sessionContext, sessionCreationTokens);
         return wasSessionReturnedToPool;
     }
