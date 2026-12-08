@@ -2,6 +2,7 @@
 
 # Changelog
 - Upcoming release
+- v6.6.0
   - Upload GHA coverage reports to Dedicated Codecov (`snowflake.codecov.io`) from Jenkins snowos instead of uploading from GitHub-hosted runners (SNOW-4248610).
   - Bug fix: connection pool waiters no longer time out while the pool has free capacity. A session discarded on return to the pool (expired, closed, invalidated or destroyed because its properties changed) now frees its slot for the next waiter, and a woken waiter that finds no idle session opens a new one when capacity allows.
   - Bug fix: renewing an expired pooled session (`client_session_keep_alive=true`) no longer blocks other `Open`/`Close` calls on the same pool, and several expired sessions are now renewed in parallel instead of one at a time.
