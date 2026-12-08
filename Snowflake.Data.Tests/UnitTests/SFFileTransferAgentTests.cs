@@ -58,6 +58,7 @@ public class SFFileTransferAgentTest : IDisposable
     private PutGetResponseData _responseData;
     private SFFileTransferAgent _fileTransferAgent;
     private SFSession _session;
+    private Mock<IEnvironmentFacade> _environmentFacade;
 
     // Mock PUT/GET queries
     private string _putQuery;
@@ -126,6 +127,9 @@ public class SFFileTransferAgentTest : IDisposable
         };
 
         _session = new SFSession(ConnectionStringMock, new SessionPropertiesContext());
+
+        _environmentFacade = new Mock<IEnvironmentFacade>();
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(true);
     }
 
     private void AfterEachTest()
@@ -175,7 +179,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData);
+            _responseData,
+            _environmentFacade.Object);
 
         // Act
         _fileTransferAgent.Execute();
@@ -202,7 +207,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData);
+            _responseData,
+            _environmentFacade.Object);
 
         // Act
         await _fileTransferAgent.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
@@ -232,7 +238,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(memoryStream, false));
+            new BorrowedMemoryStream(memoryStream, false),
+            _environmentFacade.Object);
 
         // Act
         _fileTransferAgent.Execute();
@@ -258,7 +265,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(memoryStream, false)
+            new BorrowedMemoryStream(memoryStream, false),
+            _environmentFacade.Object
         );
 
         // Act
@@ -284,7 +292,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -315,7 +324,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(memoryStream, false)
+            new BorrowedMemoryStream(memoryStream, false),
+            _environmentFacade.Object
         );
 
         // Act
@@ -343,6 +353,7 @@ public class SFFileTransferAgentTest : IDisposable
 
         var mockEnv = new Mock<IEnvironmentFacade>();
         mockEnv.Setup(e => e.GetBool(EnvVars.PutDisableInMemoryCompress)).Returns(true);
+        mockEnv.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(true);
 
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
@@ -377,6 +388,7 @@ public class SFFileTransferAgentTest : IDisposable
 
         var mockEnv = new Mock<IEnvironmentFacade>();
         mockEnv.Setup(e => e.GetBool(EnvVars.PutDisableInMemoryCompress)).Returns(true);
+        mockEnv.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(true);
 
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
@@ -425,7 +437,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(memoryStream, false));
+            new BorrowedMemoryStream(memoryStream, false),
+            _environmentFacade.Object);
 
         // Act
         _fileTransferAgent.Execute();
@@ -452,7 +465,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(memoryStream, true));
+            new BorrowedMemoryStream(memoryStream, true),
+            _environmentFacade.Object);
 
         // Act
         _fileTransferAgent.Execute();
@@ -486,7 +500,8 @@ public class SFFileTransferAgentTest : IDisposable
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
             _responseData,
-            new BorrowedMemoryStream(gzippedStream, false));
+            new BorrowedMemoryStream(gzippedStream, false),
+            _environmentFacade.Object);
 
         // Act
         _fileTransferAgent.Execute();
@@ -528,7 +543,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -578,7 +594,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -629,7 +646,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.UPLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -683,7 +701,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.queryId = Guid.NewGuid().ToString();
         _fileTransferAgent = new SFFileTransferAgent(_putQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -721,7 +740,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.DOWNLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(GetQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -746,7 +766,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.command = CommandTypes.DOWNLOAD.ToString();
         _fileTransferAgent = new SFFileTransferAgent(GetQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -778,7 +799,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.queryId = Guid.NewGuid().ToString();
         _fileTransferAgent = new SFFileTransferAgent(GetQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -810,7 +832,8 @@ public class SFFileTransferAgentTest : IDisposable
         _responseData.queryId = Guid.NewGuid().ToString();
         _fileTransferAgent = new SFFileTransferAgent(GetQuery,
             _session,
-            _responseData
+            _responseData,
+            _environmentFacade.Object
         );
 
         // Act
@@ -853,5 +876,145 @@ public class SFFileTransferAgentTest : IDisposable
     {
         var actualFilePath = SFFileTransferAgent.GetFilePathFromPutCommand(query);
         Assert.Equal(expectedFilePath, actualFilePath);
+    }
+
+    [SFTheory]
+    [InlineData(SFRemoteStorageUtil.LOCAL_FS, true)]
+    [InlineData("local_fs", true)]
+    [InlineData("Local_Fs", true)]
+    [InlineData("S3", false)]
+    [InlineData("AZURE", false)]
+    [InlineData("GCS", false)]
+    public void TestThatStorageClientTypeMatchesLocalFsCaseInsensitively(string locationType, bool expectedLocal)
+    {
+        // Arrange
+        var stageInfo = new PutGetStageInfo { locationType = locationType };
+
+        // Act
+        var actual = SFFileTransferAgent.GetStorageClientType(stageInfo);
+
+        // Assert
+        Assert.Equal(expectedLocal ? StorageClientType.LOCAL : StorageClientType.REMOTE, actual);
+    }
+
+    [SFTheory]
+    [InlineData(SFRemoteStorageUtil.LOCAL_FS)]
+    [InlineData("local_fs")]
+    [InlineData("Local_Fs")]
+    public void TestThatUploadToLocalFsStageFailsWhenNotEnabled(string locationType)
+    {
+        // Arrange
+        UploadSetUpFile();
+        _responseData.command = CommandTypes.UPLOAD.ToString();
+        _responseData.queryId = Guid.NewGuid().ToString();
+        _responseData.stageInfo.locationType = locationType;
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(false);
+        _fileTransferAgent = new SFFileTransferAgent(_putQuery, _session, _responseData, _environmentFacade.Object);
+
+        // Act
+        var ex = Assert.Throws<SnowflakeDbException>(() => _fileTransferAgent.Execute());
+
+        // Assert
+        AssertLocalFsStageDisabled(ex);
+        Assert.False(Directory.Exists(_location));
+    }
+
+    [SFFact]
+    public async Task TestThatUploadAsyncToLocalFsStageFailsWhenNotEnabled()
+    {
+        // Arrange
+        UploadSetUpFile();
+        _responseData.command = CommandTypes.UPLOAD.ToString();
+        _responseData.queryId = Guid.NewGuid().ToString();
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(false);
+        _fileTransferAgent = new SFFileTransferAgent(_putQuery, _session, _responseData, _environmentFacade.Object);
+
+        // Act
+        var ex = await Assert.ThrowsAsync<SnowflakeDbException>(() => _fileTransferAgent.ExecuteAsync(CancellationToken.None)).ConfigureAwait(false);
+
+        // Assert
+        AssertLocalFsStageDisabled(ex);
+        Assert.False(Directory.Exists(_location));
+    }
+
+    [SFFact]
+    public void TestThatUploadMemoryStreamToLocalFsStageFailsWhenNotEnabled()
+    {
+        // Arrange
+        _responseData.command = CommandTypes.UPLOAD.ToString();
+        _responseData.queryId = Guid.NewGuid().ToString();
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(false);
+        var memoryStream = new MemoryStream(Encoding.UTF8.GetBytes(FileContent));
+        _fileTransferAgent = new SFFileTransferAgent(_putQuery, _session, _responseData,
+            new BorrowedMemoryStream(memoryStream, false), _environmentFacade.Object);
+
+        // Act
+        var ex = Assert.Throws<SnowflakeDbException>(() => _fileTransferAgent.Execute());
+
+        // Assert
+        AssertLocalFsStageDisabled(ex);
+        Assert.False(Directory.Exists(_location));
+    }
+
+    [SFFact]
+    public void TestThatDownloadFromLocalFsStageFailsWhenNotEnabled()
+    {
+        // Arrange
+        DownloadSetUpFile();
+        _responseData.command = CommandTypes.DOWNLOAD.ToString();
+        _responseData.queryId = Guid.NewGuid().ToString();
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(false);
+        _fileTransferAgent = new SFFileTransferAgent(GetQuery, _session, _responseData, _environmentFacade.Object);
+
+        // Act
+        var ex = Assert.Throws<SnowflakeDbException>(() => _fileTransferAgent.Execute());
+
+        // Assert
+        AssertLocalFsStageDisabled(ex);
+        Assert.False(Directory.Exists(t_localLocation));
+    }
+
+    [SFFact]
+    public async Task TestThatDownloadAsyncFromLocalFsStageFailsWhenNotEnabled()
+    {
+        // Arrange
+        DownloadSetUpFile();
+        _responseData.command = CommandTypes.DOWNLOAD.ToString();
+        _responseData.queryId = Guid.NewGuid().ToString();
+        _environmentFacade.Setup(e => e.GetBool(EnvVars.EnableLocalFsStage)).Returns(false);
+        _fileTransferAgent = new SFFileTransferAgent(GetQuery, _session, _responseData, _environmentFacade.Object);
+
+        // Act
+        var ex = await Assert.ThrowsAsync<SnowflakeDbException>(() => _fileTransferAgent.ExecuteAsync(CancellationToken.None)).ConfigureAwait(false);
+
+        // Assert
+        AssertLocalFsStageDisabled(ex);
+        Assert.False(Directory.Exists(t_localLocation));
+    }
+
+    [SFFact]
+    public void TestThatLowercaseLocalFsStageUsesLocalStorageWhenEnabled()
+    {
+        // Arrange
+        UploadSetUpFile();
+        _responseData.command = CommandTypes.UPLOAD.ToString();
+        _responseData.stageInfo.locationType = "local_fs";
+        _fileTransferAgent = new SFFileTransferAgent(_putQuery, _session, _responseData, _environmentFacade.Object);
+
+        // Act
+        _fileTransferAgent.Execute();
+        var result = _fileTransferAgent.Result();
+        result.Next();
+
+        // Assert
+        Assert.Equal(ResultStatus.UPLOADED.ToString(), GetResultValue(result, SFResultSet.PutGetResponseRowTypeInfo.ResultStatus));
+        Assert.True(File.Exists(Path.Combine(_location, t_realSourceFilePath)));
+    }
+
+    private void AssertLocalFsStageDisabled(SnowflakeDbException ex)
+    {
+        SnowflakeDbExceptionAssert.HasErrorCode(ex, SFError.LOCAL_FS_STAGE_DISABLED);
+        Assert.Equal(_responseData.queryId, ex.QueryId);
+        Assert.Contains(EnvVars.EnableLocalFsStage.Name, ex.Message);
     }
 }

@@ -222,4 +222,7 @@
   <data name="CREDENTIAL_WRITE_ERROR" xml:space="preserve">
     <value>Failed to write credentials to Windows Credential Manager: {0}</value>
   </data>
+  <data name="LOCAL_FS_STAGE_DISABLED" xml:space="preserve">
+    <value>LOCAL_FS stages are disabled. Set the {0} environment variable to true to allow them.</value>
+  </data>
 </root>

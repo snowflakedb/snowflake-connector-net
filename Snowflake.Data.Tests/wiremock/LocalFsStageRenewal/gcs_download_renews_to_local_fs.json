@@ -1,0 +1,51 @@
+{
+    "mappings": [
+        {
+            "name": "Credential renewal re-query: returns a LOCAL_FS stage",
+            "request": {
+                "urlPathPattern": "/queries/v1/query-request.*",
+                "method": "POST",
+                "bodyPatterns": [
+                    { "matchesJsonPath": { "expression": "$.sqlText", "equalTo": "DOWNLOAD" } }
+                ]
+            },
+            "response": {
+                "status": 200,
+                "headers": {
+                    "Content-Type": "application/json"
+                },
+                "jsonBody": {
+                    "data": {
+                        "command": "DOWNLOAD",
+                        "src_locations": ["{{stageFileName}}"],
+                        "localLocation": "{{localLocation}}",
+                        "parallel": 1,
+                        "overwrite": true,
+                        "stageInfo": {
+                            "locationType": "LOCAL_FS",
+                            "location": "/tmp/renewed-local-fs-stage/",
+                            "presignedUrl": null,
+                            "creds": {}
+                        },
+                        "encryptionMaterial": [],
+                        "queryId": "{{renewalQueryId}}",
+                        "statementTypeId": 4096
+                    },
+                    "code": null,
+                    "message": null,
+                    "success": true
+                }
+            }
+        },
+        {
+            "name": "GCS download rejected with 401 so the connector renews its credentials",
+            "request": {
+                "urlPathPattern": "/fake-gcs-download",
+                "method": "GET"
+            },
+            "response": {
+                "status": 401
+            }
+        }
+    ]
+}

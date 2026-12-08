@@ -8,6 +8,7 @@
   - Bug fix: a pooled session renewed by an async query (`ExecuteReaderAsync`, `ExecuteScalarAsync`, etc.) is no longer treated as expired, so it goes back to the pool on close instead of being discarded.
   - Bug fix: Arrow record batches are now disposed when a result chunk is reset, retried or released, and when a data reader is closed, so their native memory is freed right away instead of waiting for finalizers. `ExecuteScalar` and `ExecuteNonQuery` now close their internal result sets.
   - Bug fix: OAuth flows no longer clear the cached refresh token when a token response does not include a new one. If it is no longer valid, the failed refresh attempt removes it as before.
+  - Added the `SNOWFLAKE_ENABLE_LOCAL_FS_STAGE` environment variable for tests that use a `LOCAL_FS` stage. `PUT` and `GET` with a `LOCAL_FS` stage now require it to be set to `true`, including when credentials are renewed during a transfer. The `LOCAL_FS` location type is now matched case-insensitively, so a value such as `local_fs` is treated as a `LOCAL_FS` stage instead of a remote one. S3, Azure, and GCS stages are not affected (SNOW-4662751).
 - v6.5.0
   - Heartbeat interval now honors the `CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY` session parameter.
   - Improved key-pair authentication PEM parse error messages.

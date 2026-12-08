@@ -52,7 +52,7 @@ public class OAuthAuthorizationCodeFlowTest : BaseOAuthFlowTest
     private static readonly string s_refreshTokenErrorMappingPath = Path.Combine(OauthAuthorizationCodeMappingPath, "refresh_token_error.json");
     private static readonly string s_refreshTokenWithoutNewRefreshTokenMappingPath = Path.Combine(OauthAuthorizationCodeMappingPath, "refresh_token_without_new_refresh_token.json");
     private const string StaleRefreshToken = "stale-refresh-token";
-    private static readonly string s_externalAuthorizationUrl =$"http://localhost:{WiremockRunner.DefaultHttpPort}/oauth/authorize";
+    private static readonly string s_externalAuthorizationUrl = $"http://localhost:{WiremockRunner.DefaultHttpPort}/oauth/authorize";
 
     public OAuthAuthorizationCodeFlowTest(OAuthAuthorizationCodeFlowTestFixture.Fixture fixture)
     {

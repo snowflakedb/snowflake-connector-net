@@ -111,6 +111,9 @@ public enum SFError
     [SFErrorAttr(errorCode = 270068)]
     CREDENTIAL_WRITE_ERROR,
 
+    [SFErrorAttr(errorCode = 270069)]
+    LOCAL_FS_STAGE_DISABLED,
+
     [SFErrorAttr(errorCode = 390111)]
     SESSION_GONE,
 

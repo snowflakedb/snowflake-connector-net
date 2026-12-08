@@ -170,6 +170,8 @@ internal class SFFileTransferAgent
     {
         try
         {
+            VerifyLocalFsStageAllowed(_transferMetadata);
+
             // Initialize the encryption metadata
             InitEncryptionMaterial();
 
@@ -230,6 +232,8 @@ internal class SFFileTransferAgent
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
+        VerifyLocalFsStageAllowed(_transferMetadata);
+
         // Initialize the encryption metadata
         InitEncryptionMaterial();
 
@@ -1005,13 +1009,20 @@ internal class SFFileTransferAgent
     {
         s_renewClientMutex.WaitOne();
 
-        var sfStatement = new SFStatement(_session);
-        var statementContext = StatementContext.Default with { CommandText = _transferMetadata.command };
-        var response = sfStatement.ExecuteHelper<PutGetExecResponse, PutGetResponseData>(statementContext, null);
+        PutGetExecResponse response;
+        try
+        {
+            var sfStatement = new SFStatement(_session);
+            var statementContext = StatementContext.Default with { CommandText = _transferMetadata.command };
+            response = sfStatement.ExecuteHelper<PutGetExecResponse, PutGetResponseData>(statementContext, null);
 
-        _transferMetadata = response.data;
-
-        s_renewClientMutex.ReleaseMutex();
+            VerifyLocalFsStageAllowed(response.data);
+            _transferMetadata = response.data;
+        }
+        finally
+        {
+            s_renewClientMutex.ReleaseMutex();
+        }
 
         return SFRemoteStorageUtil.GetRemoteStorage(response.data, proxyCredentials, _session.TlsProtocols, _session.TlsProtocolsExplicitlyRequested);
     }
@@ -1029,6 +1040,8 @@ internal class SFFileTransferAgent
                 statementContext,
                 null,
                 cancellationToken).ConfigureAwait(false);
+
+        VerifyLocalFsStageAllowed(response.data);
 
         return SFRemoteStorageUtil.GetRemoteStorage(response.data, tlsProtocols: _session.TlsProtocols, tlsProtocolsExplicitlyRequested: _session.TlsProtocolsExplicitlyRequested);
     }
@@ -1457,16 +1470,27 @@ internal class SFFileTransferAgent
     /// <returns>The storage client type.</returns>
     public static StorageClientType GetStorageClientType(PutGetStageInfo stageInfo)
     {
-        var stageLocationType = stageInfo.locationType;
+        return IsLocalFsStage(stageInfo) ? StorageClientType.LOCAL : StorageClientType.REMOTE;
+    }
 
-        if (stageLocationType == LOCAL_FS)
+    private static bool IsLocalFsStage(PutGetStageInfo stageInfo) =>
+        string.Equals(stageInfo.locationType, LOCAL_FS, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// LOCAL_FS is a stage type used for testing. It is accepted only when the process environment
+    /// sets SNOWFLAKE_ENABLE_LOCAL_FS_STAGE to true.
+    /// </summary>
+    private void VerifyLocalFsStageAllowed(PutGetResponseData transferMetadata)
+    {
+        if (!IsLocalFsStage(transferMetadata.stageInfo) || _environmentFacade.GetBool(EnvVars.EnableLocalFsStage))
         {
-            return StorageClientType.LOCAL;
+            return;
         }
-        else
+
+        throw new SnowflakeDbException(SFError.LOCAL_FS_STAGE_DISABLED, EnvVars.EnableLocalFsStage.Name)
         {
-            return StorageClientType.REMOTE;
-        }
+            QueryId = transferMetadata.queryId
+        };
     }
 
     private void InitFileMetadataForUpload()

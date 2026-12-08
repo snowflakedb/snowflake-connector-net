@@ -18,6 +18,7 @@ The Snowflake .NET driver reads a number of environment variables to control its
 | `SNOWFLAKE_ENABLE_AWS_WIF_OUTBOUND_TOKEN` | bool | `false` | Use JWT-based AWS WIF attestation instead of signed request |
 | `MANAGED_IDENTITY_CLIENT_ID` | string | _(empty)_ | Azure Managed Identity client ID for WIF authentication |
 | `SF_PUT_DISABLE_IN_MEMORY_COMPRESS` | bool | `false` | Forces PUT from memory stream to use temp files for compression |
+| `SNOWFLAKE_ENABLE_LOCAL_FS_STAGE` | bool | `false` | Allows PUT/GET to use a `LOCAL_FS` stage, a stage type used for testing |
 | `SF_CRL_VALIDITY_TIME` | int (days) | `1` | How long a cached CRL is considered fresh |
 | `SF_CRL_CACHE_REMOVAL_DELAY` | int (days) | `7` | Interval for cleaning up expired CRL entries |
 | `SF_TEMPORARY_CREDENTIAL_CACHE_DIR` | string | _(empty)_ | Custom directory for credential cache storage |
@@ -94,6 +95,15 @@ By default, when a PUT command uploads from an in-memory stream with `AUTO_COMPR
 Setting this to `true` writes the stream to a temporary file first and compresses on disk, which reduces peak memory usage at the cost of disk I/O.
 
 > **Note:** Even when compression stays in memory, the **encryption** step may still spill to a temporary file if the encrypted payload exceeds the `FILE_TRANSFER_MEMORY_THRESHOLD` connection parameter (default: 1 MB). To keep the entire upload pipeline in memory (compression and encryption), set `FILE_TRANSFER_MEMORY_THRESHOLD=-1` in the connection string (see [Stage Files — PUT from in-memory stream](StageFiles.md#put-from-in-memory-stream)).
+
+### SNOWFLAKE_ENABLE_LOCAL_FS_STAGE
+
+Allows PUT and GET to use a `LOCAL_FS` stage, a stage type used for testing.
+
+- **Type:** Boolean (`true`/`false`)
+- **Default:** `false`
+
+The driver refuses a `LOCAL_FS` stage unless this variable is set to `true`. It is read only from the process environment; there is no connection string property for it. S3, Azure, and GCS stages are not affected.
 
 ---
 
