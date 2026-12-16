@@ -2,6 +2,8 @@
 
 # Changelog
 - Upcoming release
+  - Bug fix: PUT to S3 no longer sends a chunk-signed (`aws-chunked`) body, which S3-compatible proxies such as the one in front of AWS C2S regions rejected.
+  - Bug fix: a failed PUT to S3 is now retried on an open stream and reports the S3 error, instead of failing with "Cannot access a closed Stream".
 - v6.6.0
   - Upload GHA coverage reports to Dedicated Codecov (`snowflake.codecov.io`) from Jenkins snowos instead of uploading from GitHub-hosted runners (SNOW-4248610).
   - Bug fix: connection pool waiters no longer time out while the pool has free capacity. A session discarded on return to the pool (expired, closed, invalidated or destroyed because its properties changed) now frees its slot for the next waiter, and a woken waiter that finds no idle session opens a new one when capacity allows.

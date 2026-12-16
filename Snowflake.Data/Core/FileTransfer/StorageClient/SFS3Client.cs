@@ -485,7 +485,11 @@ internal class SFS3Client : ISFRemoteStorageClient
             BucketName = location.bucket,
             Key = location.key + fileMetadata.destFileName,
             InputStream = fileBytesStream,
-            ContentType = HTTP_HEADER_VALUE_OCTET_STREAM
+            ContentType = HTTP_HEADER_VALUE_OCTET_STREAM,
+            // Chunk-signed (aws-chunked) bodies are rejected by some S3-compatible proxies.
+            UseChunkEncoding = false,
+            // The caller owns the stream and rewinds it for every retry.
+            AutoCloseStream = false
         };
 
         if (stageInfo.isClientSideEncrypted)

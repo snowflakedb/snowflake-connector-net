@@ -296,6 +296,42 @@ public sealed class SFS3ClientTest
         AssertForUploadFileTests(expectedResultStatus);
     }
 
+    [SFTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestFailedUploadIsRetriedOnOpenStreamAndReportsS3Error(bool isAsync)
+    {
+        // Arrange
+        const int DriverMaxRetry = 5;
+        var requests = new List<PutObjectRequest>();
+        var mockAmazonS3Client = new Mock<AmazonS3Client>(AwsKeyId, AwsSecretKey, AwsToken, _clientConfig);
+        mockAmazonS3Client.Setup(client => client.PutObjectAsync(It.IsAny<PutObjectRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<PutObjectRequest, CancellationToken>((request, _) =>
+            {
+                requests.Add(request);
+                // The AWS SDK closes the request body after each attempt unless AutoCloseStream is false.
+                if (request.AutoCloseStream)
+                {
+                    request.InputStream.Dispose();
+                }
+            })
+            .Returns(() => MockS3Client.CreateResponseForUploadFile(MockS3Client.AwsStatusError, isAsync));
+        _client = new SFS3Client(_fileMetadata.stageInfo, MaxRetry, Parallel, _proxyCredentials, mockAmazonS3Client.Object);
+        _fileMetadata.client = _client;
+        _fileMetadata.overwrite = true;
+        _fileMetadata.memoryStream = new BorrowedMemoryStream(new MemoryStream(new byte[] { 1, 2, 3 }), true);
+
+        // Act
+        var exception = isAsync
+            ? await Assert.ThrowsAsync<AmazonS3Exception>(() => SFRemoteStorageUtil.UploadOneFileAsync(_fileMetadata, _cancellationToken)).ConfigureAwait(false)
+            : Assert.Throws<AmazonS3Exception>(() => SFRemoteStorageUtil.UploadOneFile(_fileMetadata));
+
+        // Assert
+        Assert.Equal(MockS3Client.S3ErrorMessage, exception.Message);
+        Assert.Equal(DriverMaxRetry, requests.Count);
+        Assert.All(requests, request => Assert.False(request.UseChunkEncoding));
+    }
+
     private void AssertForUploadFileTests(int expectedResultStatusInt)
     {
         var expectedResultStatus = (ResultStatus)expectedResultStatusInt;
